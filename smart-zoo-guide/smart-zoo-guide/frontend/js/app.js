@@ -1,4 +1,4 @@
-/* 畫面與流程：把 Api、ZooMap、Camera、Voice 串起來。使用者資料都存在後端，前端只記得 user id。 */
+/* 畫面與流程：把 Api、ZooMap、Camera / ZooCamera、Voice 串起來，並支援方案 A / 方案 B 一鍵切換。 */
 (function () {
     "use strict";
 
@@ -14,18 +14,28 @@
             }
             return id;
         } catch (err) {
-            return "u-" + Math.random().toString(36).slice(2, 10); // 瀏覽器禁用儲存空間時，這次造訪用臨時 id
+            return "u-" + Math.random().toString(36).slice(2, 10);
+        }
+    }
+
+    function getSavedScheme() {
+        try {
+            return localStorage.getItem("zoo_vision_scheme") === "gemini" ? "gemini" : "onnx";
+        } catch (err) {
+            return "onnx";
         }
     }
 
     const state = {
         userId: getUserId(),
-        map: null,         // /api/route/map
-        profile: null,     // /api/profile/{id}
+        scheme: getSavedScheme(), // "onnx" (方案 A) | "gemini" (方案 B)
+        map: null,                // /api/route/map
+        profile: null,            // /api/profile/{id}
         recommendation: null,
         plan: null,
-        selected: null,    // 地圖上選取的動物
-        currentAnimal: null, // 聊天時帶入的動物（相機辨識或問答偵測到的）
+        selected: null,           // 地圖上選取的動物 id
+        currentAnimal: null,      // 聊天帶入的地圖動物 id（6 種）
+        currentSpecies: null,     // 聊天帶入的方案 A 物種 { key, name, locations }（261 種）
     };
 
     // ---------- 小工具 ----------
@@ -38,7 +48,6 @@
         if (message) statusTimer = setTimeout(function () { box.textContent = ""; }, isError ? 6000 : 3000);
     }
 
-    /* 執行非同步動作期間停用按鈕，錯誤統一顯示在底部提示。 */
     async function guarded(button, fn) {
         if (button) button.disabled = true;
         try {
@@ -50,7 +59,6 @@
         }
     }
 
-    /* 會改動使用者資料的操作排成一列，避免快速連點時後送出的請求被先到的蓋掉。 */
     let queue = Promise.resolve();
     function enqueue(fn) {
         queue = queue.then(fn).catch(function (err) { setStatus(err.message, true); });
@@ -58,6 +66,7 @@
     }
 
     function animalName(id) {
+        if (!state.map) return id;
         const found = state.map.animals.find(function (a) { return a.id === id; });
         return found ? found.name : id;
     }
@@ -66,6 +75,29 @@
         state.recommendation = null;
         state.plan = null;
     }
+
+    // ---------- 雙方案頁籤切換 ----------
+    function stopLiveCamera() {
+        if (ZooCamera.isRunning()) {
+            ZooCamera.stop($("camera-video"));
+            $("camera-btn").textContent = "📷 開啟即時辨識";
+        }
+    }
+
+    function setScheme(scheme) {
+        state.scheme = scheme === "gemini" ? "gemini" : "onnx";
+        try { localStorage.setItem("zoo_vision_scheme", state.scheme); } catch (err) { /* ignore */ }
+        if (state.scheme !== "onnx") stopLiveCamera();
+
+        const isA = state.scheme === "onnx";
+        $("tab-scheme-a").setAttribute("aria-selected", isA ? "true" : "false");
+        $("tab-scheme-b").setAttribute("aria-selected", isA ? "false" : "true");
+        $("panel-scheme-a").hidden = !isA;
+        $("panel-scheme-b").hidden = isA;
+    }
+
+    $("tab-scheme-a").addEventListener("click", function () { setScheme("onnx"); });
+    $("tab-scheme-b").addEventListener("click", function () { setScheme("gemini"); });
 
     // ---------- 行程 ----------
     function renderTrip() {
@@ -119,6 +151,7 @@
     $("reset-btn").addEventListener("click", function () {
         if (!state.profile) return;
         state.currentAnimal = null;
+        state.currentSpecies = null;
         state.selected = null;
         saveProfile({ visited: [], current_location: "entrance" }).then(function () {
             setStatus("已清除參觀紀錄，剩餘時間請依需要自行調整");
@@ -131,6 +164,7 @@
             state.currentAnimal = animalId;
             state.selected = animalId;
             invalidateSuggestions();
+            $("vision-result").dataset.activeKey = "";
             renderAll();
             setStatus("已標記「" + animalName(animalId) + "」為已參觀，剩餘 " + state.profile.remaining_time + " 分鐘");
         });
@@ -239,7 +273,7 @@
             type: "button",
             class: "secondary",
             text: "問問牠",
-            onclick: function () { askAbout(animal.id); },
+            onclick: function () { askAboutMapAnimal(animal.id); },
         })];
         if (!visited) buttons.push(visitButton(animal.id));
 
@@ -252,44 +286,163 @@
         );
     }
 
-    // ---------- 相機 ----------
-    let previewUrl = null;
-    $("photo-input").addEventListener("change", async function (event) {
-        const file = event.target.files[0];
-        event.target.value = ""; // 讓同一張照片可以再選一次
-        if (!file || !state.map) return;
+    // ---------- 方案 A：zoo_ai 261 種動物本地 ONNX 即時／單張辨識 ----------
+    let onnxPreviewUrl = null;
 
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        previewUrl = URL.createObjectURL(file);
-        const preview = $("photo-preview");
-        preview.src = previewUrl;
+    $("camera-btn").addEventListener("click", async function () {
+        const video = $("camera-video");
+        const btn = $("camera-btn");
+        const out = $("vision-result");
+        if (ZooCamera.isRunning()) {
+            stopLiveCamera();
+            return;
+        }
+        $("onnx-photo-preview").hidden = true;
+        video.hidden = false;
+        out.dataset.activeKey = "";
+        out.textContent = "啟動相機中…";
+        try {
+            await ZooCamera.start(video, state.userId, renderOnnxVision);
+            btn.textContent = "⏹ 停止辨識";
+        } catch (err) {
+            out.textContent = "無法開啟即時相機：" + err.message + "（若未使用 HTTPS，可改點旁邊的「拍照／選圖」）";
+        }
+    });
+
+    $("onnx-photo-input").addEventListener("change", async function (event) {
+        const file = event.target.files[0];
+        event.target.value = "";
+        if (!file) return;
+
+        stopLiveCamera();
+        $("camera-video").hidden = true;
+        if (onnxPreviewUrl) URL.revokeObjectURL(onnxPreviewUrl);
+        onnxPreviewUrl = URL.createObjectURL(file);
+        const preview = $("onnx-photo-preview");
+        preview.src = onnxPreviewUrl;
         preview.hidden = false;
 
+        const out = $("vision-result");
+        out.dataset.activeKey = "";
+        out.textContent = "ONNX 模型辨識中…";
+        try {
+            const blob = await Camera.downscale(file, 480);
+            const data = await Api.visionOnnx(state.userId, blob, file.name, true);
+            renderOnnxVision(ZooCamera.formatSingle(data));
+        } catch (err) {
+            out.textContent = "辨識失敗：" + err.message;
+        }
+    });
+
+    function renderOnnxVision(r) {
         const box = $("vision-result");
-        box.textContent = "辨識中…";
+        if (r.error) {
+            box.dataset.activeKey = "";
+            box.textContent = "辨識錯誤：" + r.error;
+            return;
+        }
+        if (!r.recognized || !r.best) {
+            box.dataset.activeKey = "";
+            Dom.clear(box);
+            box.append(el("div", { text: "🔍 辨識中…請將鏡頭對準動物" }));
+            if (r.candidates && r.candidates.length) {
+                const hint = r.candidates.map(function (c) {
+                    return c.name_zh + " " + Math.round(c.confidence * 100) + "%";
+                }).join("、");
+                box.append(el("div", { class: "meta", text: "可能是：" + hint }));
+            }
+            return;
+        }
+
+        const b = r.best;
+        const pct = (b.confidence * 100).toFixed(1) + "%";
+        const mappedId = b.mapped_animal_id || (r.raw && r.raw.mapped_animal_id) || null;
+        const visited = mappedId && state.profile && state.profile.visited.indexOf(mappedId) !== -1;
+        const stateSignature = b.key + "|" + (visited ? "1" : "0");
+
+        // 連續串流時若為同一物種，只更新標題信心度文字，不重建按鈕，確保手機點擊穩定
+        if (box.dataset.activeKey === stateSignature) {
+            const titleEl = document.getElementById("onnx-result-title");
+            if (titleEl) titleEl.textContent = "✅ " + b.name_zh + "（" + pct + "）";
+            return;
+        }
+
+        box.dataset.activeKey = stateSignature;
+        Dom.clear(box);
+        const sciLine = b.scientific_name + (b.name_en ? " · " + b.name_en : "");
+        const locLine = "📍 館區：" + ((b.locations && b.locations.length) ? b.locations.join("、") : "園區展區");
+
+        box.append(
+            el("h3", { id: "onnx-result-title", text: "✅ " + b.name_zh + "（" + pct + "）" }),
+            el("div", { class: "meta", text: sciLine }),
+            el("div", { text: locLine })
+        );
+        if (b.conservation) {
+            box.append(el("div", { class: "meta", text: "保育等級：" + b.conservation }));
+        }
+
+        const actions = [
+            el("button", {
+                type: "button",
+                class: "secondary",
+                text: "💬 問問牠",
+                onclick: function () {
+                    stopLiveCamera();
+                    askAboutSpecies(b, mappedId);
+                },
+            }),
+        ];
+        if (mappedId && state.profile && !visited) {
+            actions.push(visitButton(mappedId));
+        }
+        box.append(el("div", { class: "actions" }, actions));
+
+        if (mappedId && state.map) {
+            state.selected = mappedId;
+            renderDetail();
+            renderMap();
+        }
+    }
+
+    // ---------- 方案 B：Gemini 多模態單張拍照導覽 ----------
+    let geminiPreviewUrl = null;
+    $("photo-input").addEventListener("change", async function (event) {
+        const file = event.target.files[0];
+        event.target.value = "";
+        if (!file || !state.map) return;
+
+        if (geminiPreviewUrl) URL.revokeObjectURL(geminiPreviewUrl);
+        geminiPreviewUrl = URL.createObjectURL(file);
+        const preview = $("photo-preview");
+        preview.src = geminiPreviewUrl;
+        preview.hidden = false;
+
+        const box = $("gemini-vision-result");
+        box.textContent = "Gemini 辨識中…";
         try {
             const blob = await Camera.downscale(file);
-            renderVision(await Api.vision(state.userId, blob, file.name));
+            renderGeminiVision(await Api.visionGemini(state.userId, blob, file.name));
         } catch (err) {
             box.textContent = "辨識失敗：" + err.message;
         }
     });
 
-    function renderVision(result) {
-        const box = Dom.clear($("vision-result"));
+    function renderGeminiVision(result) {
+        const box = Dom.clear($("gemini-vision-result"));
         if (!result.animal) {
             box.textContent = result.mode === "offline"
-                ? "目前是離線模式，只能依檔名判斷動物（例如 tiger.jpg）。設定 GEMINI_API_KEY 後即可用 AI 辨識照片。"
-                : "認不出這是哪一種動物，換個角度或靠近一點再拍一次吧。";
+                ? "目前是離線模式，方案 B 只能依檔名判斷動物（例如 tiger.jpg）。設定 GEMINI_API_KEY 後可用雲端多模態辨識，或切換至「方案 A」使用本地 ONNX 辨識 261 種動物。"
+                : "認不出這是導覽地圖上的哪一種動物，換個角度拍一次，或切換至「方案 A」辨識園區全部 261 種動物吧！";
             return;
         }
         state.currentAnimal = result.animal;
+        state.currentSpecies = null;
         state.selected = result.animal;
         box.append(
             el("h3", { text: "辨識結果：" + result.name }),
-            el("div", { text: "信心度 " + Math.round(result.confidence * 100) + "%" + (result.mode === "offline" ? "（離線模式，依檔名判斷）" : "") })
+            el("div", { text: "信心度 " + Math.round(result.confidence * 100) + "%" + (result.mode === "offline" ? "（離線模式，依檔名判斷）" : "（Gemini 多模態）") })
         );
-        const actions = [el("button", { type: "button", class: "secondary", text: "問問牠", onclick: function () { askAbout(result.animal); } })];
+        const actions = [el("button", { type: "button", class: "secondary", text: "問問牠", onclick: function () { askAboutMapAnimal(result.animal); } })];
         if (state.profile.visited.indexOf(result.animal) === -1) actions.push(visitButton(result.animal));
         box.append(el("div", { class: "actions" }, actions));
         renderChatContext();
@@ -309,27 +462,58 @@
     function renderChatContext() {
         const line = $("chat-context");
         Dom.clear(line);
-        if (!state.currentAnimal) {
+        if (!state.currentSpecies && !state.currentAnimal) {
             line.hidden = true;
             return;
         }
         line.hidden = false;
+        let label = "";
+        if (state.currentSpecies) {
+            const loc = (state.currentSpecies.locations && state.currentSpecies.locations.length)
+                ? "（" + state.currentSpecies.locations.join("、") + "）"
+                : "";
+            label = state.currentSpecies.name + loc;
+        } else {
+            label = animalName(state.currentAnimal);
+        }
         line.append(
-            "目前聊的動物：" + animalName(state.currentAnimal) + "　",
+            "目前聊的動物：" + label + "　",
             el("button", {
                 type: "button",
                 class: "secondary",
                 text: "清除",
-                onclick: function () { state.currentAnimal = null; renderChatContext(); },
+                onclick: function () {
+                    state.currentAnimal = null;
+                    state.currentSpecies = null;
+                    renderChatContext();
+                },
             })
         );
     }
 
-    function askAbout(animalId) {
+    function focusChatInput(name) {
+        const input = $("chat-input");
+        input.placeholder = "問問" + name + "的故事、食性或習性…";
+        input.scrollIntoView({ behavior: "smooth", block: "center" });
+        input.focus();
+    }
+
+    function askAboutMapAnimal(animalId) {
         state.currentAnimal = animalId;
+        state.currentSpecies = null;
         renderChatContext();
-        $("chat-input").focus();
-        $("chat-input").placeholder = "問問" + animalName(animalId) + "的故事…";
+        focusChatInput(animalName(animalId));
+    }
+
+    function askAboutSpecies(speciesObj, mappedId) {
+        state.currentSpecies = {
+            key: speciesObj.key,
+            name: speciesObj.name_zh,
+            locations: speciesObj.locations || [],
+        };
+        state.currentAnimal = mappedId || null;
+        renderChatContext();
+        focusChatInput(speciesObj.name_zh);
     }
 
     $("chat-form").addEventListener("submit", async function (event) {
@@ -342,11 +526,20 @@
         const pending = addBubble("bot pending", "思考中…");
         $("send-btn").disabled = true;
         try {
-            const res = await Api.chat(state.userId, text, state.currentAnimal);
+            const speciesKey = state.currentSpecies ? state.currentSpecies.key : null;
+            const res = await Api.chat(state.userId, text, state.currentAnimal, speciesKey);
             pending.className = "bubble bot";
             pending.textContent = res.reply;
             if (res.animal) {
                 state.currentAnimal = res.animal;
+                state.currentSpecies = null;
+                renderChatContext();
+            } else if (res.species) {
+                state.currentSpecies = {
+                    key: res.species.key,
+                    name: res.species.name_zh,
+                    locations: res.species.locations || [],
+                };
                 renderChatContext();
             }
             if ($("speak-toggle").checked) Voice.speak(res.reply);
@@ -410,19 +603,42 @@
     }
 
     async function init() {
-        const badge = $("mode-badge");
+        setScheme(state.scheme);
+        const modeBadge = $("mode-badge");
+        const onnxBadge = $("onnx-badge");
         try {
-            const results = await Promise.all([Api.getMap(), Api.getProfile(state.userId), Api.health()]);
+            const results = await Promise.all([
+                Api.getMap(),
+                Api.getProfile(state.userId),
+                Api.health(),
+                Api.visionStatus().catch(function () { return { model_loaded: false }; }),
+            ]);
             state.map = results[0];
             state.profile = results[1];
             const gemini = results[2].llm === "gemini";
-            badge.textContent = gemini ? "AI 模式：Gemini" : "離線模式";
-            badge.className = "badge " + (gemini ? "ok" : "warn");
-            badge.title = gemini ? "問答與相機辨識使用 Gemini" : "未設定 GEMINI_API_KEY：問答改用知識庫原文，相機辨識改看檔名";
+            const onnxStatus = results[3];
+
+            modeBadge.textContent = gemini ? "AI 模式：Gemini" : "離線模式";
+            modeBadge.className = "badge " + (gemini ? "ok" : "warn");
+            modeBadge.title = gemini
+                ? "問答與方案 B 相機辨識使用 Gemini"
+                : "未設定 GEMINI_API_KEY：問答改用知識庫原文，方案 B 改看檔名（方案 A 不受影響）";
+
+            if (onnxStatus && onnxStatus.model_loaded) {
+                onnxBadge.textContent = "方案 A：ONNX " + onnxStatus.num_classes + " 種就緒";
+                onnxBadge.className = "badge ok";
+                onnxBadge.title = "本地 ConvNeXt-Tiny ONNX 模型已載入，無需 API Key 即可辨識";
+            } else {
+                onnxBadge.textContent = "方案 A：ONNX 未載入";
+                onnxBadge.className = "badge warn";
+                onnxBadge.title = (onnxStatus && onnxStatus.error) || "請安裝 onnxruntime 並確認模型檔案存在";
+            }
+
             renderAll();
         } catch (err) {
-            badge.textContent = "伺服器未連線";
-            badge.className = "badge warn";
+            modeBadge.textContent = "伺服器未連線";
+            modeBadge.className = "badge warn";
+            onnxBadge.hidden = true;
             setStatus(err.message, true);
         }
     }

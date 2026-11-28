@@ -50,6 +50,26 @@ def test_predict_shape():
 
 
 @needs_model
+def test_explicit_dual_scheme_endpoints(client):
+    """確認方案 A (/api/vision/onnx) 與方案 B (/api/vision/gemini) 雙端點可並存運作。"""
+    r_onnx = client.post("/api/vision/onnx", files={"image": ("frame.jpg", _jpeg(), "image/jpeg")})
+    assert r_onnx.status_code == 200
+    d_onnx = r_onnx.json()
+    assert d_onnx["scheme"] == "onnx"
+    assert len(d_onnx["top_k"]) == 5
+
+    r_gemini = client.post(
+        "/api/vision/gemini",
+        files={"file": ("tiger.jpg", _jpeg(), "image/jpeg")},
+        data={"user_id": "u1"},
+    )
+    assert r_gemini.status_code == 200
+    d_gemini = r_gemini.json()
+    assert d_gemini["scheme"] == "gemini"
+    assert d_gemini["animal"] == "tiger"
+
+
+@needs_model
 def test_predict_real_sample():
     """若本機有下載訓練影像，用 test split 的大貓熊照片 (訓練沒看過) 做煙霧測試。
     資料中含夜間相機陷阱、糞便等難例，因此要求 ≥ 80% 而非 100%。"""

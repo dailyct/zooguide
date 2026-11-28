@@ -9,10 +9,52 @@
 <body>
     <header class="top">
         <h1>🦁 智慧動物園導覽</h1>
-        <span id="mode-badge" class="badge" title="目前的 AI 運作模式">連線中…</span>
+        <div class="badges">
+            <span id="onnx-badge" class="badge" title="方案 A 本地 ONNX 物種辨識模型狀態">ONNX 檢查中…</span>
+            <span id="mode-badge" class="badge" title="目前的 AI 問答與方案 B 運作模式">連線中…</span>
+        </div>
     </header>
 
     <main>
+        <section class="card" aria-labelledby="camera-title">
+            <h2 id="camera-title">相機動物辨識（雙方案切換）</h2>
+
+            <div class="scheme-tabs" role="tablist" aria-label="選擇影像辨識方案">
+                <button id="tab-scheme-a" type="button" class="scheme-tab" role="tab" aria-selected="true" aria-controls="panel-scheme-a">
+                    方案 A：即時鏡頭 ONNX（261 種）
+                </button>
+                <button id="tab-scheme-b" type="button" class="scheme-tab" role="tab" aria-selected="false" aria-controls="panel-scheme-b">
+                    方案 B：Gemini 拍照導覽
+                </button>
+            </div>
+
+            <!-- 方案 A：保留 212325d (zoo_ai) 特色 -->
+            <div id="panel-scheme-a" class="scheme-panel" role="tabpanel" aria-labelledby="tab-scheme-a">
+                <p class="scheme-desc">
+                    <strong>方案 A（zoo_ai 本地模型）：</strong>ConvNeXt-Tiny INT8 ONNX · 涵蓋臺北市立動物園 <strong>261 種動物</strong>（顯示中文名、學名、館區、保育等級）· 免 API 金鑰，支援每 0.5 秒即時串流與單張辨識。
+                </p>
+                <video id="camera-video" class="camera-video" playsinline muted></video>
+                <img id="onnx-photo-preview" class="preview" alt="方案 A 單張照片預覽" hidden>
+                <div class="button-row">
+                    <button id="camera-btn" type="button">📷 開啟即時辨識</button>
+                    <label class="file-button secondary" for="onnx-photo-input">🖼️ 拍照／選圖（ONNX 單張）</label>
+                </div>
+                <input id="onnx-photo-input" type="file" accept="image/*" capture="environment" hidden>
+                <div id="vision-result" class="result" aria-live="polite">尚未開啟相機</div>
+            </div>
+
+            <!-- 方案 B：保留 215b829 (Gemini 多模態) 特色 -->
+            <div id="panel-scheme-b" class="scheme-panel" role="tabpanel" aria-labelledby="tab-scheme-b" hidden>
+                <p class="scheme-desc">
+                    <strong>方案 B（Gemini 多模態導覽）：</strong>拍攝單張高畫質照片自動縮圖上傳 · 由雲端 Gemini 視覺辨識園區地圖展區動物並直接連動路線打卡（未填 API Key 時退回檔名提示）。
+                </p>
+                <label class="file-button" for="photo-input">📷 拍攝或選擇動物照片（Gemini）</label>
+                <input id="photo-input" type="file" accept="image/*" capture="environment" hidden>
+                <img id="photo-preview" class="preview" alt="剛剛拍攝的照片預覽" hidden>
+                <div id="gemini-vision-result" class="result" aria-live="polite">尚未拍攝</div>
+            </div>
+        </section>
+
         <section class="card" aria-labelledby="trip-title">
             <h2 id="trip-title">我的行程</h2>
             <div class="row">
@@ -45,19 +87,11 @@
             <div id="animal-detail" class="result">點選地圖上的動物，可以看簡介。</div>
         </section>
 
-        <section class="card" aria-labelledby="camera-title">
-            <h2 id="camera-title">相機辨識</h2>
-            <label class="file-button" for="photo-input">📷 拍攝或選擇動物照片</label>
-            <input id="photo-input" type="file" accept="image/*" capture="environment" hidden>
-            <img id="photo-preview" class="preview" alt="剛剛拍攝的照片預覽" hidden>
-            <p id="vision-result" class="result" aria-live="polite">尚未拍攝</p>
-        </section>
-
         <section class="card" aria-labelledby="chat-title">
             <h2 id="chat-title">AI 導覽問答</h2>
             <p id="chat-context" class="meta" hidden></p>
             <div id="chat-log" class="chat-log" role="log" aria-live="polite">
-                <div class="bubble bot">你好！想知道什麼都可以問我，例如：「老虎為什麼有條紋？」</div>
+                <div class="bubble bot">你好！想知道什麼都可以問我，例如：「老虎為什麼有條紋？」或用上方相機辨識動物後點「問問牠」！</div>
             </div>
             <form id="chat-form" class="chat-form" autocomplete="off">
                 <input id="chat-input" type="text" maxlength="500" placeholder="輸入問題…" aria-label="輸入問題">

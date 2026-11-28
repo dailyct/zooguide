@@ -73,3 +73,20 @@ def test_chat_falls_back_to_offline_when_the_model_fails(client, monkeypatch):
     res = client.post("/api/chat", json={"user_id": "u3", "message": "你好"})
     assert res.status_code == 200
     assert res.json()["mode"] == "offline"
+
+
+def test_chat_supports_scheme_a_261_species_knowledge(client):
+    """方案 A 辨識出 261 種園區動物（例如無尾熊）後，問答能自動帶入臺北市立動物園開放資料解說。"""
+    res = client.post(
+        "/api/chat",
+        json={"user_id": "u4", "message": "牠吃什麼？", "species_key": "Phascolarctos_cinereus"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["species"]["name_zh"] == "無尾熊"
+    assert "無尾熊" in body["reply"]
+
+    # 直接在對話輸入 261 種動物名稱也能自動對應
+    res2 = client.post("/api/chat", json={"user_id": "u4", "message": "無尾熊住在哪一館？"})
+    assert res2.status_code == 200
+    assert res2.json()["species"]["key"] == "Phascolarctos_cinereus"

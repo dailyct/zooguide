@@ -43,14 +43,32 @@ const Api = (function () {
 
     return {
         health: function () { return request("/api/health"); },
+        visionStatus: function () { return request("/api/vision/status"); },
         getMap: function () { return request("/api/route/map"); },
         getProfile: function (id) { return request(user(id)); },
         saveProfile: function (id, profile) { return json("PUT", user(id), profile); },
         visit: function (id, animalId) { return json("POST", user(id) + "/visit", { animal_id: animalId }); },
         recommend: function (id) { return json("POST", "/api/recommend", { user_id: id }); },
         planRoute: function (id) { return json("POST", "/api/route", { user_id: id }); },
-        chat: function (id, message, currentAnimal) {
-            return json("POST", "/api/chat", { user_id: id, message: message, current_animal: currentAnimal || null });
+        chat: function (id, message, currentAnimal, speciesKey) {
+            return json("POST", "/api/chat", {
+                user_id: id,
+                message: message,
+                current_animal: currentAnimal || null,
+                species_key: speciesKey || null,
+            });
+        },
+        visionOnnx: function (id, blob, filename, logVisit) {
+            return upload(
+                "/api/vision/onnx",
+                { user_id: id, log_visit: logVisit ? "true" : "false" },
+                "image",
+                blob,
+                filename || "frame.jpg"
+            );
+        },
+        visionGemini: function (id, blob, filename) {
+            return upload("/api/vision/gemini", { user_id: id }, "file", blob, filename);
         },
         vision: function (id, blob, filename) {
             return upload("/api/vision", { user_id: id }, "file", blob, filename);
