@@ -9,7 +9,7 @@ from backend.agent.agent import get_agent
 from backend.agent.tools import find_animal_in_text
 from backend.database import database
 from backend.rag import retriever
-from backend.services import llm
+from backend.services import llm, vision
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -24,7 +24,27 @@ SYSTEM_PROMPT = (
 class ChatRequest(BaseModel):
     user_id: str = Field(min_length=1, max_length=64)
     message: str = Field(min_length=1, max_length=500)
-    current_animal: Optional[str] = None  # 遊客目前正在看的動物 id（可選）
+    current_animal: Optional[str] = None  # 方案 B／地圖上的動物 id（可選）
+    species_key: Optional[str] = None     # 方案 A（zoo_ai）辨識出的 261 種動物 key（可選）
+
+
+def _rank_species_chunks(message: str, species: dict) -> List[dict]:
+    """針對方案 A 的 261 種臺北市立動物園物種，挑選與問題最相關的園區解說段落。"""
+    raw_chunks: List[str] = species.get("chunks", [])
+    if not raw_chunks:
+        return []
+    scored = []
+    for idx, text in enumerate(raw_chunks):
+        score = 1 if idx == 0 else 0  # 第一段（館區、學名、保育等級總覽）預設保底
+        for ch in set(message):
+            if ch.strip() and ch in text:
+                score += 1
+        scored.append((score, -idx, text))
+    scored.sort(reverse=True)
+    return [
+        {"id": f"species-{species['key']}-{i}", "text": item[2], "metadata": {"animal_id": species["key"]}}
+        for i, item in enumerate(scored[: config.RAG_TOP_K + 1])
+    ]
 
 
 def _offline_reply(chunks: List[dict]) -> str:
@@ -39,14 +59,26 @@ def chat(req: ChatRequest):
     agent = get_agent()
     database.ensure_user(req.user_id)
 
-    # 問題中提到的動物優先；沒提到就用遊客目前正在看的那隻
-    animal_id = find_animal_in_text(req.message, agent.animals) or (
-        req.current_animal if req.current_animal in agent.animals else None
+    # 1. 先檢查園區導覽地圖動物（問題中提到的動物優先；沒提到就用目前正在看的那隻）
+    mentioned_map_animal = find_animal_in_text(req.message, agent.animals)
+    mentioned_species_key = None if mentioned_map_animal else vision.find_species_in_text(req.message)
+
+    animal_id = mentioned_map_animal or (
+        req.current_animal if (not mentioned_species_key and req.current_animal in agent.animals) else None
     )
 
-    chunks = retriever.retrieve(req.message, k=config.RAG_TOP_K, animal_id=animal_id)
-    if not chunks and animal_id:
-        chunks = retriever.retrieve(req.message, k=config.RAG_TOP_K)
+    # 2. 若不屬於 6 種導覽地圖動物，則檢查方案 A（zoo_ai 261 種臺北市立動物園物種）
+    species_info = None
+    if animal_id is None:
+        resolved_species_key = mentioned_species_key or req.species_key
+        species_info = vision.get_species_profile(resolved_species_key)
+
+    if species_info is not None:
+        chunks = _rank_species_chunks(req.message, species_info)
+    else:
+        chunks = retriever.retrieve(req.message, k=config.RAG_TOP_K, animal_id=animal_id)
+        if not chunks and animal_id:
+            chunks = retriever.retrieve(req.message, k=config.RAG_TOP_K)
 
     history = database.get_chat_history(req.user_id)
     mode = "offline"
@@ -68,13 +100,21 @@ def chat(req: ChatRequest):
     if reply is None:
         reply = _offline_reply(chunks)
 
+    log_target = animal_id or (species_info["key"] if species_info else None)
     database.add_chat_message(req.user_id, "user", req.message)
     database.add_chat_message(req.user_id, "assistant", reply)
-    database.log_interaction(req.user_id, "chat", animal_id, req.message[:200])
+    database.log_interaction(req.user_id, "chat", log_target, req.message[:200])
 
-    return {
+    response = {
         "reply": reply,
         "animal": animal_id,
         "mode": mode,
         "sources": [{"animal_id": c["metadata"].get("animal_id"), "text": c["text"]} for c in chunks],
     }
+    if species_info is not None:
+        response["species"] = {
+            "key": species_info["key"],
+            "name_zh": species_info["name_zh"],
+            "locations": species_info["locations"],
+        }
+    return response

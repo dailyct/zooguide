@@ -5,8 +5,10 @@ pydantic>=2.0
 python-multipart>=0.0.9   # 接收相機照片、錄音檔（UploadFile / Form）必備
 python-dotenv>=1.0        # 讀取 .env（config.py 使用）
 
-# --- 影像處理（相機辨識前先驗證、縮圖）---
+# --- 影像處理與本地模型推論（方案 A：ONNX 261 種即時辨識 ／ 方案 B：縮圖驗證）---
 pillow>=10.0
+numpy>=1.24
+onnxruntime>=1.17
 
 # --- AI 模型（選用：沒有設定 GEMINI_API_KEY 時系統自動進入離線模式，這個套件就不會被載入）---
 google-genai>=1.0
