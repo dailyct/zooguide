@@ -1,0 +1,22 @@
+# 一鍵常駐啟動：docker compose up -d --build
+# restart: unless-stopped 讓服務當掉或主機重開機後自動重啟
+services:
+  zooguide:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ZOO_DB_PATH: /app/storage/zoo.db
+      ZOO_RECORDS_DIR: /app/storage/user_records
+    volumes:
+      - zoo-storage:/app/storage   # 資料庫與使用紀錄，更新版本後仍保留
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=8)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  zoo-storage:

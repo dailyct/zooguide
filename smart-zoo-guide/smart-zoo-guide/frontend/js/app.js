@@ -530,6 +530,7 @@
             const res = await Api.chat(state.userId, text, state.currentAnimal, speciesKey);
             pending.className = "bubble bot";
             pending.textContent = res.reply;
+            Mode.check();   // AI 可能剛失敗或剛恢復，立即更新標示
             if (res.animal) {
                 state.currentAnimal = res.animal;
                 state.currentSpecies = null;
@@ -546,6 +547,7 @@
         } catch (err) {
             pending.className = "bubble bot";
             pending.textContent = "抱歉，出了點問題：" + err.message;
+            Mode.check();
         } finally {
             $("send-btn").disabled = false;
             input.focus();
@@ -602,27 +604,105 @@
         renderChatContext();
     }
 
-    async function init() {
-        setScheme(state.scheme);
-        const modeBadge = $("mode-badge");
+    // ---------- 資料收集同意 ----------
+    let recordSession = null;     // 本次開啟網頁的紀錄資料夾，只放在記憶體
+    let creatingSession = false;
+    let gpsZone = null;           // GPS 最後判定的展區
+
+    function renderConsentState() {
+        const consent = Consent.get();
+        const data = !consent.data ? "未開啟" : (recordSession ? "記錄中" : "等待伺服器連線");
+        $("consent-state").textContent = "資料紀錄：" + data + "　｜　GPS 定位：" + (consent.gps ? "已開啟" : "未開啟");
+    }
+
+    async function syncRecording() {
+        const wanted = Consent.get().data;
+        Api.setPrivacy(wanted, recordSession);
+        renderConsentState();
+        if (!wanted || recordSession || creatingSession) return;
+        creatingSession = true;
+        try {
+            recordSession = (await Api.createRecordSession()).session;
+        } catch (err) {
+            setStatus("暫時無法開始紀錄：" + err.message, true);
+        } finally {
+            creatingSession = false;
+        }
+        // 等待期間使用者可能已經取消同意
+        Api.setPrivacy(Consent.get().data, recordSession);
+        renderConsentState();
+    }
+
+    // ---------- GPS 定位 ----------
+    function showGps(text) {
+        const line = $("gps-line");
+        line.textContent = text;
+        line.hidden = !text;
+    }
+
+    function onPosition(point, accuracy) {
+        if (!state.map || !state.profile) return;
+        const found = Geo.locate(state.map.geo, point, accuracy);
+        if (!found) return;
+        const error = "（誤差約 " + Math.round(accuracy) + " 公尺）";
+        if (!found.inZoo) {
+            showGps("📡 您目前不在動物園範圍內" + error);
+            return;
+        }
+        showGps("📡 最近的展區：" + animalName(found.id) + "，約 " + Math.round(found.meters) + " 公尺" + error);
+        // 只有走到「新的」展區旁才更新，避免蓋掉使用者手動打卡的位置
+        if (found.near && found.id !== gpsZone) {
+            gpsZone = found.id;
+            if (state.profile.current_location !== found.id) saveProfile({ current_location: found.id });
+        }
+    }
+
+    function applyGps(on) {
+        if (!on) {
+            Geo.stop();
+            gpsZone = null;
+            showGps("");
+            return;
+        }
+        showGps("📡 定位中…");
+        Geo.start({ onPosition: onPosition, onError: function (message) { showGps("📡 " + message); } });
+    }
+
+    let gpsOn = false;
+    function onConsentChange(consent) {
+        syncRecording();
+        if (consent.gps !== gpsOn) {
+            gpsOn = consent.gps;
+            applyGps(gpsOn);
+        }
+    }
+
+    // ---------- 在線／離線模式 ----------
+    let loading = false;
+    function onModeChange(mode) {
+        const badge = $("mode-badge");
+        badge.textContent = mode.label;
+        badge.className = "badge " + (mode.ok ? "ok" : "warn");
+        badge.title = mode.detail;
+        if (mode.code === "no-network" || mode.code === "no-server") return;
+        if (!state.map) loadData();   // 開頁時沒連上，恢復後自動載入
+        syncRecording();
+    }
+
+    async function loadData() {
+        if (loading) return;
+        loading = true;
         const onnxBadge = $("onnx-badge");
+        onnxBadge.hidden = false;
         try {
             const results = await Promise.all([
                 Api.getMap(),
                 Api.getProfile(state.userId),
-                Api.health(),
                 Api.visionStatus().catch(function () { return { model_loaded: false }; }),
             ]);
             state.map = results[0];
             state.profile = results[1];
-            const gemini = results[2].llm === "gemini";
-            const onnxStatus = results[3];
-
-            modeBadge.textContent = gemini ? "AI 模式：Gemini" : "離線模式";
-            modeBadge.className = "badge " + (gemini ? "ok" : "warn");
-            modeBadge.title = gemini
-                ? "問答與方案 B 相機辨識使用 Gemini"
-                : "未設定 GEMINI_API_KEY：問答改用知識庫原文，方案 B 改看檔名（方案 A 不受影響）";
+            const onnxStatus = results[2];
 
             if (onnxStatus && onnxStatus.model_loaded) {
                 onnxBadge.textContent = "方案 A：ONNX " + onnxStatus.num_classes + " 種就緒";
@@ -636,12 +716,14 @@
 
             renderAll();
         } catch (err) {
-            modeBadge.textContent = "伺服器未連線";
-            modeBadge.className = "badge warn";
             onnxBadge.hidden = true;
             setStatus(err.message, true);
+        } finally {
+            loading = false;
         }
     }
 
-    init();
+    setScheme(state.scheme);
+    Consent.start(onConsentChange);
+    Mode.start(onModeChange);
 })();

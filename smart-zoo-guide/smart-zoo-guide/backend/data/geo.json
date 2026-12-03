@@ -1,0 +1,14 @@
+{
+  "_source": "zoo_ai/data/raw/taipei_zoo_animals_raw.json 的 a_longitude / a_latitude（臺北市立動物園開放資料）",
+  "_note": "tiger 使用園內馬來虎的座標。入口沒有資料所以不列。現場如有偏差可直接改這裡。",
+  "near_meters": 60,
+  "zoo_range_meters": 1200,
+  "zones": {
+    "tiger": { "lat": 24.9942, "lng": 121.5832 },
+    "panda": { "lat": 24.9971, "lng": 121.5832 },
+    "monkey": { "lat": 24.9973, "lng": 121.5807 },
+    "lion": { "lat": 24.9946, "lng": 121.5870 },
+    "elephant": { "lat": 24.9952, "lng": 121.5885 },
+    "penguin": { "lat": 24.9931, "lng": 121.5908 }
+  }
+}

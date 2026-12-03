@@ -20,6 +20,10 @@ KNOWLEDGE_DIR = os.path.join(DATA_DIR, "knowledge")
 DB_PATH = os.environ.get("ZOO_DB_PATH", os.path.join(DATA_DIR, "zoo.db"))
 VECTOR_DB_PATH = os.environ.get("ZOO_VECTOR_DB_PATH", os.path.join(BASE_DIR, "vector_db", "store.json"))
 
+# --- 使用紀錄（只在使用者同意後寫入） ---
+RECORDS_DIR = os.environ.get("ZOO_RECORDS_DIR", os.path.join(BASE_DIR, "user_records"))
+LIVE_RECORD_INTERVAL = 10        # 即時鏡頭認到同一隻動物時，至少間隔幾秒才再存一張
+
 # --- Gemini ---
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
@@ -36,6 +40,8 @@ RAG_TOP_K = 3
 CHAT_HISTORY_LIMIT = 6           # 帶入 LLM 的歷史訊息數
 MAX_IMAGE_SIDE = 1024            # 上傳圖片縮放後的最長邊（像素）
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+LLM_PROBE_INTERVAL = 60          # 多久向 Gemini 確認一次連線（秒）
+LLM_FAILURE_COOLDOWN = 120       # 呼叫失敗後，多久內顯示「AI 暫時無法使用」（秒）
 
 
 def has_gemini() -> bool:

@@ -1,4 +1,5 @@
 """SQLite 存取層（使用標準函式庫，不需額外套件）。"""
+import contextvars
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -38,6 +39,9 @@ def get_connection() -> Iterator[sqlite3.Connection]:
 
 
 _initialized_paths = set()
+
+# 使用者在網頁上不同意資料收集時設為 False：不寫操作紀錄與對話內容
+collection_allowed: contextvars.ContextVar = contextvars.ContextVar("collection_allowed", default=True)
 
 
 def init_db() -> None:
@@ -122,6 +126,8 @@ def mark_visited(user_id: str, animal_id: str) -> None:
 
 def log_interaction(user_id: str, action: str, animal_id: Optional[str] = None, detail: Optional[str] = None) -> None:
     ensure_user(user_id)
+    if not collection_allowed.get():
+        return
     with get_connection() as conn:
         conn.execute(
             "INSERT INTO interactions (user_id, animal_id, action, detail) VALUES (?, ?, ?, ?)",
@@ -131,6 +137,8 @@ def log_interaction(user_id: str, action: str, animal_id: Optional[str] = None, 
 
 def add_chat_message(user_id: str, role: str, content: str) -> None:
     ensure_user(user_id)
+    if not collection_allowed.get():
+        return
     with get_connection() as conn:
         conn.execute(
             "INSERT INTO chat_messages (user_id, role, content) VALUES (?, ?, ?)",

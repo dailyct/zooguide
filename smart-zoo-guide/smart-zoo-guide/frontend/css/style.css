@@ -207,3 +207,10 @@ legend { color: var(--muted); font-size: 0.85rem; padding: 0 6px; }
 .status { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100% - 32px); margin: 0; padding: 8px 16px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 0.9rem; }
 .status:empty { display: none; }
 .status.error { background: var(--error); color: #fff; }
+
+/* 隱私同意視窗 */
+.badge-button { background: transparent; color: var(--muted); cursor: pointer; padding: 2px 10px; }
+dialog.consent { width: min(520px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--text); }
+dialog.consent::backdrop { background: rgba(0, 0, 0, 0.6); }
+.consent-item { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; font-size: 0.9rem; cursor: pointer; }
+.consent-item input { margin-top: 5px; }

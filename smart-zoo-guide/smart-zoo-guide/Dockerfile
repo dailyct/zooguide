@@ -7,9 +7,9 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY . .
 
-# 不用 root 執行；資料庫與向量庫會寫在 backend/data 與 vector_db
+# 不用 root 執行；會寫入 backend/data、vector_db、storage、user_records
 RUN useradd --create-home app \
-    && mkdir -p /app/vector_db \
+    && mkdir -p /app/vector_db /app/storage /app/user_records \
     && chown -R app:app /app
 USER app
 

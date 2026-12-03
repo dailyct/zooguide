@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from backend.agent.agent import get_agent
 from backend.api.common import resolve_profile
 from backend.database import database
+from backend.services import records
 
 router = APIRouter()
 
@@ -23,5 +24,6 @@ class RecommendRequest(BaseModel):
 def get_recommendation(req: RecommendRequest):
     profile = resolve_profile(req.user_id, req.current_location, req.remaining_time, req.interests, req.visited)
     decision = get_agent().decide(profile)
+    records.log_route("recommend", decision)
     database.log_interaction(req.user_id, "recommend", decision["recommendation"])
     return decision

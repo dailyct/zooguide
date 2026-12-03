@@ -51,7 +51,45 @@ cloudflared tunnel --url http://localhost:8000
 
 - **方案 A（ONNX 261 種辨識）完全正常運作**，不受影響！
 - **方案 B** 退回只看檔案名稱（例如 `tiger.jpg` 認成老虎）。
-- **AI 導覽問答** 直接回覆知識庫或臺北市立動物園開放資料中最相關的解說段落（右上角顯示「離線模式」）。
+- **AI 導覽問答** 直接回覆知識庫或臺北市立動物園開放資料中最相關的解說段落（右上角顯示「在線：未啟用 AI」）。
+
+## 24 小時常駐部署
+
+GitHub（含 GitHub Pages）無法執行這個專案的 Python 後端，需要一台常開的主機。
+
+**自己的電腦或雲端虛擬機（已安裝 Docker）**
+
+```bash
+cd smart-zoo-guide/smart-zoo-guide
+cp .env.example .env              # 可選：填入 GEMINI_API_KEY
+docker compose up -d --build      # 當掉或重開機後會自動重啟
+```
+
+手機要用相機、麥克風、GPS，網址必須是 `https://`（可用上面的 Cloudflare Tunnel；正式使用請改用固定網域的 Tunnel 或反向代理）。主機需保持開機且不休眠，Docker 需設定開機啟動。
+
+**雲端部署平台（以 Render 為例）**
+
+1. 建立 Web Service，連接 GitHub 儲存庫，Root Directory 填 `smart-zoo-guide/smart-zoo-guide`，Runtime 選 Docker。
+2. 環境變數：`PORT=8080`、`GEMINI_API_KEY`（可選）。
+3. 免費方案閒置 15 分鐘會休眠，且檔案（含使用紀錄）會消失。要 24 小時待機並保存紀錄，需付費方案加 Persistent Disk。
+4. Disk 掛載到 `/app/storage`，並設定 `ZOO_DB_PATH=/app/storage/zoo.db`、`ZOO_RECORDS_DIR=/app/storage/user_records`。部署後請確認紀錄寫得進去（容器以非 root 帳號執行）。
+
+## 隱私同意、GPS 與使用紀錄
+
+- 每次開啟網頁都會詢問「資料收集」與「GPS 定位」，兩項分開勾選，右上角可隨時更改。
+- GPS 只在網頁顯示於畫面時追蹤；經緯度不上傳。展區座標在 `backend/data/geo.json`。
+- 同意資料收集後，紀錄寫在 `user_records/`（Docker Compose 為 `/app/storage/user_records`）：
+
+```
+user_records/2026-12-04_093015_1a2b3c4d/   一次網頁使用，名稱依台北時間排序
+├─ 紀錄表.csv      時間、類型、影像檔、辨識結果、信心度、問題、AI 回覆或路線
+├─ events.jsonl    完整資料（含 top-5）
+└─ images/         使用者拍攝的影像
+```
+
+- 即時鏡頭只在認出動物時存圖；同一隻至少間隔 10 秒。
+- 「信心度」是模型對單次判斷的把握程度，**不是**準確率。要算準確率需另外人工標註正確答案。
+- 沒有下載紀錄的 API。取出方式（Docker Compose）：`docker compose cp zooguide:/app/storage/user_records ./user_records`
 
 ## 專案結構
 
@@ -78,7 +116,8 @@ tests/                    pytest 單元與整合測試
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| GET | `/api/health` | 狀態與 AI 模式（`gemini` / `offline`） |
+| GET | `/api/health` | 狀態與 AI 模式（`gemini` / `offline`；有金鑰但不能用時附 `reason`） |
+| POST | `/api/records/session` | 同意資料收集後建立本次紀錄資料夾 `{consent: true}` |
 | GET | `/api/vision/status` | 查詢方案 A（ONNX 模型載入與類別數）及方案 B 可用狀態 |
 | GET | `/api/vision/labels` | 方案 A 支援的 261 種動物清單（含學名、館區、保育等級） |
 | POST | `/api/vision/onnx` | **方案 A**：上傳畫格或照片以本地 ONNX 模型辨識（回傳 top-5） |

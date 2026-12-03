@@ -2,7 +2,13 @@
 const Api = (function () {
     "use strict";
 
+    // 同意狀態：每個請求都帶給後端，決定能不能寫紀錄
+    const privacy = { collect: false, session: null };
+
     async function request(path, options) {
+        const headers = Object.assign({}, options && options.headers, { "X-Data-Consent": privacy.collect ? "1" : "0" });
+        if (privacy.collect && privacy.session) headers["X-Record-Session"] = privacy.session;
+        options = Object.assign({}, options, { headers: headers });
         let res;
         try {
             res = await fetch(path, options);
@@ -42,6 +48,11 @@ const Api = (function () {
     const user = function (id) { return "/api/profile/" + encodeURIComponent(id); };
 
     return {
+        setPrivacy: function (collect, session) {
+            privacy.collect = !!collect;
+            privacy.session = session || null;
+        },
+        createRecordSession: function () { return json("POST", "/api/records/session", { consent: true }); },
         health: function () { return request("/api/health"); },
         visionStatus: function () { return request("/api/vision/status"); },
         getMap: function () { return request("/api/route/map"); },

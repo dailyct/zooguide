@@ -23,6 +23,7 @@ class ZooAgent:
         self.zones: Dict[str, dict] = zones_data["zones"]          # 地圖上的點：入口與各動物館
         self.areas: Dict[str, dict] = zones_data.get("areas", {})  # 地圖上的底色區塊
         self.map_size: dict = zones_data.get("map", {"width": 600, "height": 400})
+        self.geo: dict = self._load(data_dir, "geo.json")          # 各展區的實際經緯度（GPS 用）
 
     @staticmethod
     def _load(data_dir: str, filename: str) -> dict:
@@ -143,6 +144,7 @@ class ZooAgent:
             "animals": list_animal_cards(self.animals),
             "routes": self.routes,
             "tags": self.tag_labels,
+            "geo": self.geo,
         }
 
     def get_animal(self, animal_id: str) -> Optional[dict]:

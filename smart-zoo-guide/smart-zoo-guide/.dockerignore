@@ -6,3 +6,7 @@ __pycache__/
 vector_db/
 *.db
 tests/
+
+# 使用者資料，絕對不要上傳或打包
+user_records/
+storage/

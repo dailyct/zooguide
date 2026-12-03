@@ -10,6 +10,7 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setattr(config, "VECTOR_DB_PATH", str(tmp_path / "vector_db" / "store.json"))
     monkeypatch.setattr(config, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(config, "RECORDS_DIR", str(tmp_path / "user_records"))
     retriever.reset()
     yield
     retriever.reset()

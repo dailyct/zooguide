@@ -12,10 +12,12 @@
         <div class="badges">
             <span id="onnx-badge" class="badge" title="方案 A 本地 ONNX 物種辨識模型狀態">ONNX 檢查中…</span>
             <span id="mode-badge" class="badge" title="目前的 AI 問答與方案 B 運作模式">連線中…</span>
+            <button id="privacy-btn" type="button" class="badge badge-button">🔒 隱私與定位設定</button>
         </div>
     </header>
 
     <main>
+        <p id="consent-state" class="meta" aria-live="polite">資料紀錄：未開啟　｜　GPS 定位：未開啟</p>
         <section class="card" aria-labelledby="camera-title">
             <h2 id="camera-title">相機動物辨識（雙方案切換）</h2>
 
@@ -65,6 +67,7 @@
                 目前位置：<strong id="location-label">入口</strong>　
                 已參觀：<strong id="visited-count">0</strong> / <span id="animal-total">0</span>
             </p>
+            <p id="gps-line" class="meta" aria-live="polite" hidden></p>
             <fieldset>
                 <legend>我的興趣（可複選，不選就由系統平均推薦）</legend>
                 <div id="interest-chips" class="chips"></div>
@@ -102,9 +105,32 @@
         </section>
     </main>
 
+    <dialog id="consent-dialog" class="consent" aria-labelledby="consent-title">
+        <h2 id="consent-title">使用前請選擇是否同意</h2>
+        <p class="meta">兩項都可以不勾，導覽功能仍可使用。每次開啟網頁都會重新詢問，之後可用右上角按鈕更改。</p>
+        <label class="consent-item">
+            <input id="consent-data" type="checkbox">
+            <span><strong>同意收集本次操作資料</strong><br>
+            儲存在本服務的主機：您拍攝的影像、辨識信心度、AI 的路線建議、您與 AI 的對話。取消同意後停止記錄，已存的資料不會自動刪除。請避免拍到他人臉孔或輸入個人資料。</span>
+        </label>
+        <label class="consent-item">
+            <input id="consent-gps" type="checkbox">
+            <span><strong>同意使用 GPS 定位</strong><br>
+            只在本網頁顯示於畫面時定位，用來判斷您靠近哪個展區。經緯度不會上傳或儲存；您的目前展區會更新到行程資料。瀏覽器可能再跳出一次權限詢問。</span>
+        </label>
+        <p class="meta">不論是否同意，要辨識或問答時，照片與文字仍須傳給伺服器處理；啟用 Gemini 時會再傳給 Google。</p>
+        <div class="button-row">
+            <button id="consent-accept" type="button">同意勾選的項目</button>
+            <button id="consent-decline" type="button" class="secondary">都不同意</button>
+        </div>
+    </dialog>
+
     <p id="status" class="status" role="status" aria-live="polite"></p>
 
     <script src="js/api.js"></script>
+    <script src="js/mode.js"></script>
+    <script src="js/consent.js"></script>
+    <script src="js/geo.js"></script>
     <script src="js/map.js"></script>
     <script src="js/camera.js"></script>
     <script src="js/voice.js"></script>

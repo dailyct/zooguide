@@ -12,3 +12,7 @@ venv/
 vector_db/
 backend/data/zoo.db
 *.db
+
+# 使用者資料，絕對不要上傳或打包
+user_records/
+storage/

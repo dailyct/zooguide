@@ -5,7 +5,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from backend.agent.agent import get_agent
 from backend.api.common import read_upload
 from backend.database import database
-from backend.services import vision
+from backend.services import records, vision
 
 router = APIRouter()
 
@@ -27,6 +27,8 @@ def _run_onnx(upload: UploadFile, user_id: str = "anonymous", log_visit: bool = 
     agent = get_agent()
     mapped_id = result.get("mapped_animal_id")
     result["animal_info"] = agent.get_animal(mapped_id) if mapped_id else None
+    records.log_vision("onnx", data, result, live=not log_visit)  # 單張照片 log_visit=True
+
     if log_visit and user_id:
         database.log_interaction(
             user_id,
@@ -47,6 +49,7 @@ def _run_gemini(upload: UploadFile, user_id: str = "anonymous") -> dict:
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"影像辨識服務暫時無法使用：{exc}") from exc
 
+    records.log_vision("gemini", data, result)
     database.log_interaction(user_id, "vision", result["animal"], f"confidence={result['confidence']}")
     result["animal_info"] = agent.get_animal(result["animal"]) if result["animal"] else None
     return result

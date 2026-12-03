@@ -9,7 +9,7 @@ from backend.agent.agent import get_agent
 from backend.agent.tools import find_animal_in_text
 from backend.database import database
 from backend.rag import retriever
-from backend.services import llm, vision
+from backend.services import llm, records, vision
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -100,6 +100,7 @@ def chat(req: ChatRequest):
     if reply is None:
         reply = _offline_reply(chunks)
 
+    records.log_chat(req.message, reply, mode)
     log_target = animal_id or (species_info["key"] if species_info else None)
     database.add_chat_message(req.user_id, "user", req.message)
     database.add_chat_message(req.user_id, "assistant", reply)
